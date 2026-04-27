@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TG Inspector</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@700;800&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --border: #1e1e2e;
+    --accent: #00ff88;
+    --accent2: #ff6b35;
+    --accent3: #7b61ff;
+    --text: #e8e8f0;
+    --muted: #5a5a72;
+    --mono: 'JetBrains Mono', monospace;
+    --head: 'Syne', sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  .scanline {
+    position: fixed; inset: 0; pointer-events: none; z-index: 100;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,255,136,0.015) 2px, rgba(0,255,136,0.015) 4px);
+  }
+
+  header {
+    padding: 20px 16px 12px;
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(10,10,15,0.95);
+    backdrop-filter: blur(8px);
+  }
+
+  .header-top {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 6px;
+  }
+
+  .pulse {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: pulse 1.5s ease-in-out infinite;
+  }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  h1 {
+    font-family: var(--head);
+    font-size: 18px; font-weight: 800;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+    text-shadow: 0 0 20px rgba(0,255,136,0.3);
+  }
+
+  .subtitle {
+    color: var(--muted); font-size: 10px; letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  .stats-bar {
+    display: flex; gap: 16px; margin-top: 8px;
+    font-size: 10px; color: var(--muted);
+  }
+
+  .stats-bar span { color: var(--accent); }
+
+  main { padding: 12px 16px 40px; }
+
+  .section {
+    margin-bottom: 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    animation: fadeIn 0.4s ease both;
+  }
+
+  @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:none} }
+
+  .section:nth-child(1){animation-delay:.05s}
+  .section:nth-child(2){animation-delay:.1s}
+  .section:nth-child(3){animation-delay:.15s}
+  .section:nth-child(4){animation-delay:.2s}
+  .section:nth-child(5){animation-delay:.25s}
+  .section:nth-child(6){animation-delay:.3s}
+  .section:nth-child(7){animation-delay:.35s}
+  .section:nth-child(8){animation-delay:.4s}
+
+  .section-header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px;
+    background: var(--surface);
+    cursor: pointer;
+    user-select: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .section-header:hover { background: #16161f; }
+
+  .section-icon { font-size: 14px; }
+
+  .section-title {
+    font-family: var(--head);
+    font-size: 11px; font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    flex: 1;
+  }
+
+  .section-count {
+    font-size: 10px;
+    color: var(--muted);
+    background: var(--border);
+    padding: 2px 7px;
+    border-radius: 10px;
+  }
+
+  .chevron {
+    color: var(--muted); font-size: 10px;
+    transition: transform 0.2s;
+  }
+
+  .section.collapsed .chevron { transform: rotate(-90deg); }
+  .section.collapsed .section-body { display: none; }
+
+  .section-body { padding: 0; }
+
+  .row {
+    display: grid;
+    grid-template-columns: 160px 1fr;
+    gap: 0;
+    border-bottom: 1px solid rgba(30,30,46,0.6);
+    min-height: 34px;
+    align-items: stretch;
+  }
+
+  .row:last-child { border-bottom: none; }
+
+  .row-key {
+    padding: 8px 14px;
+    color: var(--muted);
+    font-size: 11px;
+    display: flex; align-items: center;
+    border-right: 1px solid var(--border);
+    word-break: break-all;
+    background: rgba(17,17,24,0.5);
+  }
+
+  .row-val {
+    padding: 8px 14px;
+    color: var(--text);
+    font-size: 11px;
+    display: flex; align-items: center;
+    word-break: break-all;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .row-val.green  { color: var(--accent); }
+  .row-val.orange { color: var(--accent2); }
+  .row-val.purple { color: var(--accent3); }
+  .row-val.null   { color: var(--muted); font-style: italic; }
+
+  .badge {
+    display: inline-block;
+    padding: 1px 7px; border-radius: 10px;
+    font-size: 10px; font-weight: 600;
+  }
+
+  .badge-green  { background: rgba(0,255,136,0.1); color: var(--accent); border: 1px solid rgba(0,255,136,0.2); }
+  .badge-orange { background: rgba(255,107,53,0.1); color: var(--accent2); border: 1px solid rgba(255,107,53,0.2); }
+  .badge-purple { background: rgba(123,97,255,0.1); color: var(--accent3); border: 1px solid rgba(123,97,255,0.2); }
+  .badge-gray   { background: rgba(90,90,114,0.15); color: var(--muted); border: 1px solid var(--border); }
+
+  .raw-block {
+    padding: 12px 14px;
+    font-size: 10px; line-height: 1.7;
+    color: #6a6a8a;
+    word-break: break-all;
+    border-top: 1px solid var(--border);
+    background: rgba(0,0,0,0.2);
+    max-height: 120px;
+    overflow-y: auto;
+  }
+
+  .avatar {
+    width: 36px; height: 36px; border-radius: 50%;
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 10px rgba(0,255,136,0.3);
+    object-fit: cover;
+  }
+
+  .no-avatar {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; color: var(--muted);
+  }
+
+  .copy-btn {
+    position: fixed; bottom: 20px; right: 16px;
+    background: var(--accent); color: #000;
+    border: none; border-radius: 6px;
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    padding: 10px 18px; cursor: pointer; z-index: 50;
+    letter-spacing: 1px; text-transform: uppercase;
+    box-shadow: 0 4px 20px rgba(0,255,136,0.3);
+    transition: all 0.15s;
+  }
+
+  .copy-btn:active { transform: scale(0.96); }
+
+  .copied { background: var(--accent3) !important; }
+</style>
+</head>
+<body>
+<div class="scanline"></div>
+
+<header>
+  <div class="header-top">
+    <div class="pulse"></div>
+    <h1>TG INSPECTOR</h1>
+  </div>
+  <div class="subtitle">device &amp; user data dump</div>
+  <div class="stats-bar">
+    <div>fields: <span id="total-count">…</span></div>
+    <div>time: <span id="load-time">…</span></div>
+    <div>ts: <span id="timestamp">…</span></div>
+  </div>
+</header>
+
+<main id="main"></main>
+
+<button class="copy-btn" onclick="copyAll()">⬇ COPY JSON</button>
+
+<script>
+const t0 = performance.now();
+const tg = window.Telegram?.WebApp;
+if (tg) tg.ready();
+
+const allData = {};
+
+function val(v, fallback='—') {
+  if (v === undefined || v === null) return fallback;
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+
+function mkRow(key, value, colorClass='', asBadge='') {
+  const isNull = value === '—' || value === 'undefined' || value === 'null' || value === null || value === undefined;
+  let displayVal = val(value);
+  allData[key] = value;
+
+  let html = `<div class="row">
+    <div class="row-key">${key}</div>
+    <div class="row-val ${isNull ? 'null' : colorClass}">`;
+
+  if (asBadge && !isNull) {
+    html += `<span class="badge badge-${asBadge}">${displayVal}</span>`;
+  } else {
+    html += displayVal;
+  }
+  html += `</div></div>`;
+  return html;
+}
+
+function mkSection(icon, title, rows, extra='') {
+  const count = rows.filter(r => r).length;
+  return `
+  <div class="section">
+    <div class="section-header" onclick="toggle(this)">
+      <span class="section-icon">${icon}</span>
+      <span class="section-title">${title}</span>
+      <span class="section-count">${count}</span>
+      <span class="chevron">▾</span>
+    </div>
+    <div class="section-body">
+      ${rows.join('')}
+      ${extra}
+    </div>
+  </div>`;
+}
+
+function toggle(header) {
+  header.closest('.section').classList.toggle('collapsed');
+}
+
+// ── 1. TELEGRAM USER ──────────────────────────────────────────
+const u = tg?.initDataUnsafe?.user || {};
+let avatarHtml = '';
+if (u.photo_url) {
+  avatarHtml = `<img class="avatar" src="${u.photo_url}" onerror="this.style.display='none'">`;
+}
+
+const tgUserRows = [
+  u.photo_url ? `<div class="row"><div class="row-key">photo</div><div class="row-val">${avatarHtml || '<span class="no-avatar">👤</span>'}</div></div>` : mkRow('photo_url', null),
+  mkRow('id',           u.id,           'green'),
+  mkRow('first_name',   u.first_name,   'orange'),
+  mkRow('last_name',    u.last_name),
+  mkRow('username',     u.username,     'orange'),
+  mkRow('language_code',u.language_code,'purple', 'purple'),
+  mkRow('is_premium',   u.is_premium,   u.is_premium ? 'green' : '', u.is_premium ? 'green' : 'gray'),
+  mkRow('is_bot',       u.is_bot,       '', u.is_bot ? 'orange' : 'gray'),
+  mkRow('allows_write', u.allows_write_to_pm, '', u.allows_write_to_pm ? 'green' : 'gray'),
+  mkRow('added_to_attachment_menu', u.added_to_attachment_menu, '', 'gray'),
+];
+
+// ── 2. TELEGRAM WEBAPP OBJECT ──────────────────────────────────
+const chat = tg?.initDataUnsafe?.chat || {};
+const receiver = tg?.initDataUnsafe?.receiver || {};
+
+const tgAppRows = [
+  mkRow('version',            tg?.version,            'green'),
+  mkRow('platform',           tg?.platform,           'orange', 'orange'),
+  mkRow('colorScheme',        tg?.colorScheme,        'purple', 'purple'),
+  mkRow('themeParams',        JSON.stringify(tg?.themeParams || {})),
+  mkRow('isExpanded',         tg?.isExpanded,         '', tg?.isExpanded ? 'green' : 'gray'),
+  mkRow('viewportHeight',     tg?.viewportHeight,     'green'),
+  mkRow('viewportStableHeight', tg?.viewportStableHeight, 'green'),
+  mkRow('headerColor',        tg?.headerColor,        'purple'),
+  mkRow('backgroundColor',    tg?.backgroundColor,    'purple'),
+  mkRow('isClosingConfirmEnabled', tg?.isClosingConfirmationEnabled, '', 'gray'),
+  mkRow('chat.id',            chat.id),
+  mkRow('chat.type',          chat.type, '', chat.type ? 'purple' : ''),
+  mkRow('chat.title',         chat.title),
+  mkRow('receiver.id',        receiver.id),
+  mkRow('receiver.username',  receiver.username),
+  mkRow('start_param',        tg?.initDataUnsafe?.start_param),
+  mkRow('auth_date',          tg?.initDataUnsafe?.auth_date ? new Date(tg.initDataUnsafe.auth_date * 1000).toLocaleString() : null, 'green'),
+  mkRow('query_id',           tg?.initDataUnsafe?.query_id),
+];
+
+const rawInitData = tg?.initData || '';
+const tgExtra = rawInitData
+  ? `<div class="raw-block"><b style="color:var(--muted);font-size:9px;letter-spacing:1px">RAW initData (для валидации на сервере):</b><br><br>${rawInitData}</div>`
+  : '';
+
+// ── 3. УСТРОЙСТВО / ЖЕЛЕЗО ────────────────────────────────────
+const nav = navigator;
+const hwRows = [
+  mkRow('hardwareConcurrency', nav.hardwareConcurrency, 'green'),
+  mkRow('deviceMemory (GB)',  nav.deviceMemory,         'green'),
+  mkRow('maxTouchPoints',     nav.maxTouchPoints,       'orange'),
+  mkRow('screen.width',       screen.width,             'purple'),
+  mkRow('screen.height',      screen.height,            'purple'),
+  mkRow('screen.availWidth',  screen.availWidth),
+  mkRow('screen.availHeight', screen.availHeight),
+  mkRow('screen.colorDepth',  screen.colorDepth),
+  mkRow('screen.pixelDepth',  screen.pixelDepth),
+  mkRow('devicePixelRatio',   window.devicePixelRatio,  'orange'),
+  mkRow('window.innerWidth',  window.innerWidth,        'green'),
+  mkRow('window.innerHeight', window.innerHeight,       'green'),
+  mkRow('window.outerWidth',  window.outerWidth),
+  mkRow('window.outerHeight', window.outerHeight),
+  mkRow('screen.orientation', screen.orientation?.type, 'purple', 'purple'),
+];
+
+// ── 4. БРАУЗЕР / ДВИЖОК ───────────────────────────────────────
+const browserRows = [
+  mkRow('userAgent',          nav.userAgent),
+  mkRow('platform',           nav.platform,             'orange', 'orange'),
+  mkRow('vendor',             nav.vendor),
+  mkRow('appName',            nav.appName),
+  mkRow('appVersion',         nav.appVersion),
+  mkRow('product',            nav.product),
+  mkRow('productSub',         nav.productSub),
+  mkRow('cookieEnabled',      nav.cookieEnabled,         '', nav.cookieEnabled ? 'green' : 'gray'),
+  mkRow('javaEnabled',        nav.javaEnabled?.(),       '', 'gray'),
+  mkRow('onLine',             nav.onLine,                '', nav.onLine ? 'green' : 'orange'),
+  mkRow('doNotTrack',         nav.doNotTrack),
+  mkRow('pdfViewerEnabled',   nav.pdfViewerEnabled,      '', 'gray'),
+];
+
+// ── 5. ЯЗЫК / ЛОКАЛЬ ─────────────────────────────────────────
+const langRows = [
+  mkRow('language',           nav.language,             'green', 'green'),
+  mkRow('languages',          (nav.languages || []).join(', ')),
+  mkRow('timezone',           Intl.DateTimeFormat().resolvedOptions().timeZone, 'orange', 'orange'),
+  mkRow('timezoneOffset (min)', new Date().getTimezoneOffset()),
+  mkRow('locale',             Intl.DateTimeFormat().resolvedOptions().locale),
+  mkRow('calendar',           Intl.DateTimeFormat().resolvedOptions().calendar),
+  mkRow('numberingSystem',    Intl.DateTimeFormat().resolvedOptions().numberingSystem),
+  mkRow('hourCycle',          Intl.DateTimeFormat().resolvedOptions().hourCycle, 'purple', 'purple'),
+  mkRow('localTime',          new Date().toLocaleString(), 'green'),
+  mkRow('UTCoffset',          (() => { const o = -new Date().getTimezoneOffset(); return (o>=0?'+':'')+Math.floor(o/60)+':'+(Math.abs(o)%60+'0').slice(0,2); })(), 'green', 'green'),
+];
+
+// ── 6. СЕТЬ ───────────────────────────────────────────────────
+const conn = nav.connection || nav.mozConnection || nav.webkitConnection || {};
+const netRows = [
+  mkRow('effectiveType',      conn.effectiveType,       'green', conn.effectiveType ? 'green' : ''),
+  mkRow('type',               conn.type,                'orange', conn.type ? 'orange' : ''),
+  mkRow('downlink (Mbit/s)',  conn.downlink),
+  mkRow('downlinkMax',        conn.downlinkMax),
+  mkRow('rtt (ms)',           conn.rtt,                 'orange'),
+  mkRow('saveData',           conn.saveData,             '', conn.saveData ? 'orange' : 'gray'),
+  mkRow('onLine',             nav.onLine,                '', nav.onLine ? 'green' : 'orange'),
+];
+
+// ── 7. ВОЗМОЖНОСТИ БРАУЗЕРА ───────────────────────────────────
+function sup(label, check) {
+  let ok = false;
+  try { ok = !!check(); } catch(e){}
+  const badgeClass = ok ? 'green' : 'gray';
+  allData['supports_'+label] = ok;
+  return `<div class="row">
+    <div class="row-key">${label}</div>
+    <div class="row-val"><span class="badge badge-${badgeClass}">${ok ? 'YES' : 'NO'}</span></div>
+  </div>`;
+}
+
+const capsRows = [
+  sup('WebGL',           () => !!document.createElement('canvas').getContext('webgl')),
+  sup('WebGL2',          () => !!document.createElement('canvas').getContext('webgl2')),
+  sup('WebRTC',          () => !!window.RTCPeerConnection),
+  sup('ServiceWorker',   () => 'serviceWorker' in navigator),
+  sup('Bluetooth',       () => 'bluetooth' in navigator),
+  sup('USB',             () => 'usb' in navigator),
+  sup('Gamepad',         () => 'getGamepads' in navigator),
+  sup('Geolocation',     () => 'geolocation' in navigator),
+  sup('Notifications',   () => 'Notification' in window),
+  sup('Clipboard',       () => 'clipboard' in navigator),
+  sup('Share',           () => 'share' in navigator),
+  sup('Vibration',       () => 'vibrate' in navigator),
+  sup('Gyroscope',       () => 'DeviceOrientationEvent' in window),
+  sup('TouchEvents',     () => 'ontouchstart' in window),
+  sup('PointerEvents',   () => 'onpointerdown' in window),
+  sup('WebSockets',      () => 'WebSocket' in window),
+  sup('WebAssembly',     () => 'WebAssembly' in window),
+  sup('LocalStorage',    () => !!localStorage),
+  sup('IndexedDB',       () => !!indexedDB),
+  sup('CacheAPI',        () => 'caches' in window),
+  sup('Workers',         () => !!window.Worker),
+  sup('SharedWorkers',   () => !!window.SharedWorker),
+  sup('BroadcastChannel',() => !!window.BroadcastChannel),
+  sup('MediaDevices',    () => !!navigator.mediaDevices),
+  sup('PaymentRequest',  () => !!window.PaymentRequest),
+  sup('Crypto',          () => !!window.crypto?.subtle),
+  sup('WakeLock',        () => 'wakeLock' in navigator),
+  sup('BatteryAPI',      () => 'getBattery' in navigator),
+  sup('SpeechSynthesis', () => !!window.speechSynthesis),
+  sup('SpeechRecognition',()=> !!(window.SpeechRecognition||window.webkitSpeechRecognition)),
+];
+
+// ── 8. ПРОИЗВОДИТЕЛЬНОСТЬ ─────────────────────────────────────
+const perf = performance;
+const perfRows = [
+  mkRow('loadTime (ms)',      Math.round(performance.now()), 'green'),
+  mkRow('navigation type',   performance.navigation?.type !== undefined ? ['navigate','reload','back_forward','prerender'][performance.navigation.type] || performance.navigation.type : null, 'purple', 'purple'),
+  mkRow('redirectCount',     performance.navigation?.redirectCount),
+  mkRow('memory.used (MB)',  performance.memory ? Math.round(performance.memory.usedJSHeapSize/1048576) : null, 'orange'),
+  mkRow('memory.total (MB)', performance.memory ? Math.round(performance.memory.totalJSHeapSize/1048576) : null),
+  mkRow('memory.limit (MB)', performance.memory ? Math.round(performance.memory.jsHeapSizeLimit/1048576) : null),
+  mkRow('devicePixelRatio',  window.devicePixelRatio),
+  mkRow('concurrentHardware',navigator.hardwareConcurrency),
+];
+
+// ── WebGL RENDERER ────────────────────────────────────────────
+let glInfo = { renderer: null, vendor: null, version: null, shadingLanguageVersion: null, unmaskedRenderer: null, unmaskedVendor: null };
+try {
+  const canvas = document.createElement('canvas');
+  const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+  if (gl) {
+    glInfo.renderer = gl.getParameter(gl.RENDERER);
+    glInfo.vendor = gl.getParameter(gl.VENDOR);
+    glInfo.version = gl.getParameter(gl.VERSION);
+    glInfo.shadingLanguageVersion = gl.getParameter(gl.SHADING_LANGUAGE_VERSION);
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (ext) {
+      glInfo.unmaskedRenderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+      glInfo.unmaskedVendor = gl.getParameter(ext.UNMASKED_VENDOR_WEBGL);
+    }
+  }
+} catch(e){}
+
+const glRows = [
+  mkRow('renderer',           glInfo.renderer),
+  mkRow('vendor',             glInfo.vendor),
+  mkRow('version',            glInfo.version),
+  mkRow('GLSL version',       glInfo.shadingLanguageVersion),
+  mkRow('unmasked renderer',  glInfo.unmaskedRenderer, 'green'),
+  mkRow('unmasked vendor',    glInfo.unmaskedVendor,   'orange'),
+];
+
+// ── BATTERY (async) ───────────────────────────────────────────
+const battSection = document.createElement('div');
+battSection.innerHTML = mkSection('🔋', 'BATTERY', [
+  mkRow('status', 'loading…')
+]);
+if (navigator.getBattery) {
+  navigator.getBattery().then(b => {
+    allData.battery_level = Math.round(b.level * 100) + '%';
+    allData.battery_charging = b.charging;
+    allData.battery_chargingTime = b.chargingTime;
+    allData.battery_dischargingTime = b.dischargingTime;
+    battSection.innerHTML = mkSection('🔋', 'BATTERY', [
+      mkRow('level',          Math.round(b.level * 100) + '%', 'green', 'green'),
+      mkRow('charging',       b.charging, '', b.charging ? 'green' : 'orange'),
+      mkRow('chargingTime (s)', b.chargingTime === Infinity ? 'N/A' : b.chargingTime),
+      mkRow('dischargingTime (s)', b.dischargingTime === Infinity ? 'N/A' : b.dischargingTime),
+    ]);
+    updateCount();
+  }).catch(() => {
+    battSection.innerHTML = mkSection('🔋', 'BATTERY', [mkRow('status', 'not available', 'null')]);
+  });
+} else {
+  battSection.innerHTML = mkSection('🔋', 'BATTERY', [mkRow('status', 'API not supported', 'null')]);
+}
+
+// ── BUILD ─────────────────────────────────────────────────────
+const main = document.getElementById('main');
+main.innerHTML = [
+  mkSection('👤', 'TELEGRAM USER',     tgUserRows, tgExtra),
+  mkSection('📱', 'TELEGRAM WEBAPP',   tgAppRows),
+  mkSection('💻', 'HARDWARE',          hwRows),
+  mkSection('🌐', 'BROWSER / ENGINE',  browserRows),
+  mkSection('🌍', 'LANGUAGE & LOCALE', langRows),
+  mkSection('📡', 'NETWORK',           netRows),
+  mkSection('⚡', 'CAPABILITIES',      capsRows),
+  mkSection('🎮', 'WEBGL / GPU',       glRows),
+  mkSection('📊', 'PERFORMANCE',       perfRows),
+].join('');
+
+main.appendChild(battSection);
+
+function updateCount() {
+  document.getElementById('total-count').textContent = Object.keys(allData).length;
+}
+updateCount();
+document.getElementById('load-time').textContent = Math.round(performance.now()) + 'ms';
+document.getElementById('timestamp').textContent = new Date().toLocaleTimeString();
+
+// Add collapse handlers
+document.querySelectorAll('.section-header').forEach(h => {
+  h.addEventListener('click', () => toggle(h));
+});
+
+function copyAll() {
+  const out = JSON.stringify(allData, null, 2);
+  navigator.clipboard?.writeText(out).catch(() => {});
+  const btn = document.querySelector('.copy-btn');
+  btn.textContent = '✓ COPIED!';
+  btn.classList.add('copied');
+  setTimeout(() => { btn.textContent = '⬇ COPY JSON'; btn.classList.remove('copied'); }, 2000);
+}
+</script>
+</body>
+</html>
